@@ -2,29 +2,29 @@ name: R82 stable agent self-update staging race
 
 on:
   push:
-    branches: [r82-agent-selfupdate-staging-race]
-  workflow_dispatch:
+    branches:
+      - r82-agent-selfupdate-staging-race
+  workflow_dispatch: {}
 
 permissions:
   contents: read
 
 jobs:
-  stable-agent-runtime:
+  runtime:
+    name: Stable agent runtime boundary test
     runs-on: ubuntu-latest
     timeout-minutes: 40
 
     steps:
-      - name: Check out R82 lab
+      - name: Check out R82 laboratory
         uses: actions/checkout@v4
-        with:
-          path: lab
 
       - name: Check out stable Azure Pipelines Agent v5.282.0
         uses: actions/checkout@v4
         with:
           repository: microsoft/azure-pipelines-agent
           ref: v5.282.0
-          path: agent
+          path: upstream-agent
 
       - name: Install supported .NET 10 SDK
         uses: actions/setup-dotnet@v5
@@ -36,23 +36,23 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p evidence
-          git -C agent rev-parse HEAD | tee evidence/agent-source-commit.txt
-          git -C lab rev-parse HEAD | tee evidence/lab-source-commit.txt
+          git -C upstream-agent rev-parse HEAD | tee evidence/agent-source-commit.txt
+          git rev-parse HEAD | tee evidence/lab-source-commit.txt
           dotnet --info | tee evidence/dotnet-info.txt
           docker version | tee evidence/docker-version.txt
-          sha256sum agent/src/Agent.Listener/SelfUpdater.cs | tee evidence/selfupdater-source-sha256.txt
-          sha256sum agent/src/Agent.Sdk/Util/IOUtil.cs | tee evidence/ioutil-source-sha256.txt
+          sha256sum upstream-agent/src/Agent.Listener/SelfUpdater.cs | tee evidence/selfupdater-source-sha256.txt
+          sha256sum upstream-agent/src/Agent.Sdk/Util/IOUtil.cs | tee evidence/ioutil-source-sha256.txt
 
       - name: Prepare exact upstream test tree
         shell: bash
         run: |
           set -euo pipefail
-          cp lab/r82-agent-selfupdate-staging-race/R82SelfUpdateStagingRaceL0.cs \
-            agent/src/Test/L0/Listener/R82SelfUpdateStagingRaceL0.cs
+          cp r82-agent-selfupdate-staging-race/R82SelfUpdateStagingRaceL0.cs \
+            upstream-agent/src/Test/L0/Listener/R82SelfUpdateStagingRaceL0.cs
           docker pull alpine:3.20
 
-      - name: Generate agent build constants
-        working-directory: agent
+      - name: Generate stable agent build constants
+        working-directory: upstream-agent
         shell: bash
         run: |
           set -euo pipefail
@@ -61,12 +61,12 @@ jobs:
             /p:PackageRuntime=linux-x64 \
             /p:AgentVersion=5.282.0 \
             /p:NetTargetFramework=net10.0 \
-            | tee ../evidence/generate-constants.log
+            2>&1 | tee ../evidence/generate-constants.log
 
-      - name: Run pinned stable SelfUpdater integration test
-        id: test
+      - name: Run stable SelfUpdater integration test
+        id: runtime_test
         continue-on-error: true
-        working-directory: agent
+        working-directory: upstream-agent
         shell: bash
         env:
           R82_EVIDENCE_DIR: ${{ github.workspace }}/evidence/runtime
@@ -93,26 +93,8 @@ jobs:
         shell: bash
         run: |
           set +e
-          python3 - <<'PY' 2>&1 | tee evidence/verdict.log
-          import json
-          import pathlib
-          import sys
-
-          result_path = pathlib.Path('evidence/runtime/result.json')
-          if not result_path.is_file():
-              print('status=INVALID_RUNTIME')
-              print('reason=result.json missing')
-              raise SystemExit(2)
-
-          result = json.loads(result_path.read_text(encoding='utf-8-sig'))
-          print(json.dumps(result, indent=2, sort_keys=True))
-          status = result.get('status')
-          if status == 'STABLE_AGENT_RUNTIME_POSITIVE_SCOPE_REVIEW_REQUIRED':
-              raise SystemExit(10)
-          if status == 'RUNTIME_NEGATIVE_CLOSED':
-              raise SystemExit(0)
-          raise SystemExit(2)
-          PY
+          python3 r82-agent-selfupdate-staging-race/verify.py evidence \
+            2>&1 | tee evidence/verdict.log
           code=${PIPESTATUS[0]}
           echo "$code" > evidence/verdict-exit.txt
           exit "$code"
