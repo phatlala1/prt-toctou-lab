@@ -31,6 +31,16 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      - name: Pin .NET 10 SDK for the laboratory
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk=$(dotnet --list-sdks | awk '$1 ~ /^10[.]/ {version=$1} END {print version}')
+          test -n "$sdk"
+          printf '{\n  "sdk": {\n    "version": "%s",\n    "rollForward": "disable"\n  }\n}\n' "$sdk" > global.json
+          cat global.json
+          dotnet --version
+
       - name: Record pinned product identity
         shell: bash
         run: |
@@ -47,8 +57,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cp r82-agent-selfupdate-staging-race/R82SelfUpdateStagingRaceL0.cs \
-            upstream-agent/src/Test/L0/Listener/R82SelfUpdateStagingRaceL0.cs
+          test_file=upstream-agent/src/Test/L0/Listener/R82SelfUpdateStagingRaceL0.cs
+          cp r82-agent-selfupdate-staging-race/R82SelfUpdateStagingRaceL0.cs "$test_file"
+          python3 r82-agent-selfupdate-staging-race/repair_source.py "$test_file" \
+            | tee evidence/source-repair.log
+          cp "$test_file" evidence/R82SelfUpdateStagingRaceL0.patched.cs.txt
+          sha256sum "$test_file" | tee evidence/patched-test-source-sha256.txt
           docker pull alpine:3.20
 
       - name: Generate stable agent build constants
