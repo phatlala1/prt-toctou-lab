@@ -27,6 +27,12 @@ def main() -> int:
 
     text = replace_once(
         text,
+        '            string version = $"5.282.0-r82-{name}-{Guid.NewGuid():N}";',
+        '            string version = name == "control" ? "5.282.981" : "5.282.982";',
+        "canonical distinct PackageVersion values",
+    )
+    text = replace_once(
+        text,
         "                Version = version,",
         "                Version = new PackageVersion(version),",
         "PackageMetadata Version type",
